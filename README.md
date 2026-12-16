@@ -2,7 +2,8 @@
 
 A macOS menu bar app for tracking time on projects. Click the clock in the menu bar, pick a
 project, then Start / Pause as needed and Finish to mark it done. The menu bar shows the
-selected project and its time since you picked it. Breakdowns, manual time, export,
+selected project and its all-time total. The timer pauses when the Mac sleeps, and
+after idle time (default 5 min without input) it asks whether to remove it. Breakdowns, manual time, export,
 projects and settings live in the Edit window.
 
 Data is stored locally first (`~/Library/Application Support/TimeTracker/data.json`) and

@@ -154,3 +154,38 @@ final class SelectionTests: XCTestCase {
         XCTAssertNil(store.selectedProject)
     }
 }
+
+final class IdleTests: XCTestCase {
+    private var now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func makeStore() -> TimeStore {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString).appendingPathComponent("data.json")
+        return TimeStore(fileURL: url, clock: { [unowned self] in self.now })
+    }
+
+    func testRemoveIdleAndResume() {
+        let store = makeStore()
+        let a = store.addProject(name: "A")
+        store.start(projectID: a.id)
+        let entry = store.runningEntry!
+        now += 3600 // 20 min work then 40 min idle
+        store.removeIdleTime(entryID: entry.id, idleStart: entry.start + 1200, resume: true)
+        XCTAssertEqual(store.totalTime(projectID: a.id, now: now), 1200)
+        XCTAssertEqual(store.runningEntry?.projectID, a.id)
+        now += 60
+        XCTAssertEqual(store.totalTime(projectID: a.id, now: now), 1260)
+    }
+
+    func testSleepThenTrimIdleBeforeSleep() {
+        let store = makeStore()
+        let a = store.addProject(name: "A")
+        store.start(projectID: a.id)
+        now += 3600
+        let stopped = store.stopRunning(at: now)!
+        XCTAssertNil(store.runningEntry)
+        store.removeIdleTime(entryID: stopped.id, idleStart: stopped.start + 600, resume: true)
+        XCTAssertNil(store.runningEntry, "a stopped entry isn't resumed")
+        XCTAssertEqual(store.totalTime(projectID: a.id, now: now), 600)
+    }
+}

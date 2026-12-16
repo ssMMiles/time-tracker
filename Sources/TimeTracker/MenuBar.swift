@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import TimeTrackerCore
 
-/// The menu bar item: selected project and its time since it was picked,
+/// The menu bar item: selected project and its all-time total,
 /// or just a clock icon when nothing is selected.
 struct MenuBarLabel: View {
     @EnvironmentObject private var model: AppModel
@@ -10,7 +10,7 @@ struct MenuBarLabel: View {
     var body: some View {
         if let project = model.selectedProject {
             let icon = model.isSelectedRunning ? "timer" : "pause.circle"
-            Text("\(Image(systemName: icon)) \(project.name) \(DurationFormat.clock(model.selectedSessionTotal))")
+            Text("\(Image(systemName: icon)) \(project.name) \(DurationFormat.clock(model.totalTime(project.id)))")
                 .monospacedDigit()
         } else {
             Image(systemName: "clock")

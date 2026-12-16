@@ -153,6 +153,44 @@ public final class TimeStore {
             .reduce(0) { $0 + $1.duration(in: window, now: now) }
     }
 
+    /// All-time total for a project (shown in the menu bar).
+    public func totalTime(projectID: UUID, now: Date = Date()) -> TimeInterval {
+        data.entries
+            .filter { $0.projectID == projectID && !$0.isDeleted }
+            .reduce(0) { $0 + $1.duration(now: now) }
+    }
+
+    // MARK: - Idle and sleep
+
+    /// Ends the running entry at `date` instead of now (e.g. when the Mac went
+    /// to sleep or idle). Returns the entry that was stopped.
+    @discardableResult
+    public func stopRunning(at date: Date) -> TimeEntry? {
+        guard let i = data.entries.firstIndex(where: { $0.isRunning && !$0.isDeleted }) else { return nil }
+        data.entries[i].end = max(data.entries[i].start, min(date, clock()))
+        data.entries[i].updatedAt = clock()
+        persist()
+        return data.entries[i]
+    }
+
+    /// Cuts an idle period off an entry: it now ends at `idleStart`. If the
+    /// entry was still running and `resume` is true, a new entry for the same
+    /// project starts now, so tracking carries on without the idle gap.
+    public func removeIdleTime(entryID: UUID, idleStart: Date, resume: Bool) {
+        guard let i = data.entries.firstIndex(where: { $0.id == entryID }) else { return }
+        let wasRunning = data.entries[i].isRunning
+        let projectID = data.entries[i].projectID
+        let now = clock()
+        let currentEnd = data.entries[i].end ?? now
+        guard idleStart < currentEnd else { return }
+        data.entries[i].end = max(data.entries[i].start, idleStart)
+        data.entries[i].updatedAt = now
+        if wasRunning && resume {
+            data.entries.append(TimeEntry(projectID: projectID, start: now, updatedAt: now))
+        }
+        persist()
+    }
+
     // MARK: - Timer
 
     /// Starts tracking `projectID`, stopping whatever was running. Also makes it

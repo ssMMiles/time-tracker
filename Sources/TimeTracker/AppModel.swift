@@ -17,6 +17,7 @@ final class AppModel: ObservableObject {
     /// as its own environment object).
     private(set) var sync: SyncController!
 
+    private var idleMonitor: IdleMonitor?
     private var ticker: Timer?
 
     init(store: TimeStore = TimeStore()) {
@@ -26,6 +27,7 @@ final class AppModel: ObservableObject {
             Task { @MainActor in self?.now = Date() }
         }
         sync = SyncController(store: store) { [weak self] in self?.refresh() }
+        idleMonitor = IdleMonitor(model: self)
     }
 
     // MARK: - Reading
@@ -41,6 +43,8 @@ final class AppModel: ObservableObject {
     var isSelectedRunning: Bool { store.isSelectedRunning }
     /// Time on the selected project since it was picked; ticks with `now`.
     var selectedSessionTotal: TimeInterval { store.selectedSessionTotal(now: now) }
+    /// All-time total for a project; ticks with `now`.
+    func totalTime(_ projectID: UUID) -> TimeInterval { store.totalTime(projectID: projectID, now: now) }
     func project(id: UUID) -> Project? { store.project(id: id) }
 
     // MARK: - Changing (each call saves and republishes)
