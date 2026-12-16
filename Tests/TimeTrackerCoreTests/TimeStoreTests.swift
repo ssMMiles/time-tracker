@@ -189,3 +189,18 @@ final class IdleTests: XCTestCase {
         XCTAssertEqual(store.totalTime(projectID: a.id, now: now), 600)
     }
 }
+
+final class ColorTests: XCTestCase {
+    func testNewProjectsGetDistinctColorsAndOldOnesAFallback() {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString).appendingPathComponent("data.json")
+        let store = TimeStore(fileURL: url)
+        let a = store.addProject(name: "A"), b = store.addProject(name: "B")
+        XCTAssertEqual(a.colorHex, Project.palette[0])
+        XCTAssertEqual(b.colorHex, Project.palette[1])
+        let legacy = Project(name: "Old", createdAt: Date())
+        XCTAssertNil(legacy.colorHex)
+        XCTAssertEqual(legacy.displayColorHex, legacy.displayColorHex)
+        XCTAssertTrue(Project.palette.contains(legacy.displayColorHex))
+    }
+}

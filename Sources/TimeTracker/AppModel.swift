@@ -68,6 +68,7 @@ final class AppModel: ObservableObject {
     func updateProject(_ id: UUID, name: String, description: String?) {
         change { $0.updateProject(id: id, name: name, description: description) }
     }
+    func setProjectColor(_ id: UUID, hex: String?) { change { $0.setProjectColor(id: id, colorHex: hex) } }
     func setProjectDone(_ id: UUID, _ done: Bool) { change { $0.setProjectDone(id: id, done) } }
     func setProjectDescription(_ id: UUID, to description: String?) {
         change { $0.setProjectDescription(id: id, to: description) }
