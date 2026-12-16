@@ -56,9 +56,11 @@ public final class TimeStore {
 
     @discardableResult
     public func addProject(name: String, description: String? = nil, colorHex: String? = nil) -> Project {
+        // Pick the next palette color so projects look different by default.
+        let color = colorHex ?? Project.palette[data.projects.count % Project.palette.count]
         let p = Project(name: name.trimmingCharacters(in: .whitespacesAndNewlines),
                         description: Self.clean(description),
-                        colorHex: colorHex, createdAt: clock())
+                        colorHex: color, createdAt: clock())
         data.projects.append(p)
         persist()
         return p
