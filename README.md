@@ -34,7 +34,9 @@ swift test                  # core tests
 | `Sources/TimeTrackerCore/TimeStore.swift` | Local store: mutations, save/load, sync helpers (`changes(since:)`, `merge`) |
 | `Sources/TimeTracker/AppModel.swift` | `ObservableObject` the views use; wraps `TimeStore` |
 | `Sources/TimeTracker/MenuBar.swift` | Menu bar label and dropdown |
-| `Sources/TimeTracker/MainWindowView.swift` | Main window (totals, editing, export) |
+| `Sources/TimeTrackerCore/Reports.swift` | Day/week/month totals, configurable week end (`WeekSettings`), CSV export |
+| `Sources/TimeTracker/MainWindowView.swift` | Edit window: project sidebar, sheets |
+| `Sources/TimeTracker/MainWindow/` | Report (breakdown + entries), entry and project editors, export, settings |
 | `sync-worker/` | Cloudflare Worker + D1 sync server |
 
 ## Data model and sync rules
