@@ -159,13 +159,9 @@ enum SidebarItem: Hashable {
 }
 
 extension Project {
-    /// The project's color, or a stable fallback derived from its id.
-    var color: Color {
-        if let hex = colorHex, let c = Color(hex: hex) { return c }
-        let palette: [Color] = [.blue, .orange, .green, .purple, .pink, .teal, .indigo, .brown]
-        let index = id.uuidString.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF }
-        return palette[index % palette.count]
-    }
+    /// The project's color, or a stable palette fallback derived from its id
+    /// (same colour the menu bar pill uses).
+    var color: Color { Color(hex: displayColorHex) ?? .gray }
 }
 
 extension Color {
