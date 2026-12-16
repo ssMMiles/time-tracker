@@ -19,7 +19,7 @@ struct TimeTrackerApp: App {
                 .environmentObject(model)
                 .environmentObject(model.sync)
         }
-        .defaultSize(width: 720, height: 520)
+        .defaultSize(width: 900, height: 600)
     }
 }
 

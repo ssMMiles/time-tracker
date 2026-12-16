@@ -17,7 +17,9 @@ public final class TimeStore {
     /// Loads from `fileURL`, or starts empty if the file doesn't exist yet.
     public init(fileURL: URL = TimeStore.defaultFileURL, clock: @escaping () -> Date = Date.init) {
         self.fileURL = fileURL
-        self.clock = clock
+        // Whole milliseconds, matching the JSON date precision, so a record
+        // survives a round trip through the sync server unchanged.
+        self.clock = { Date(timeIntervalSince1970: (clock().timeIntervalSince1970 * 1000).rounded(.down) / 1000) }
         if let raw = try? Data(contentsOf: fileURL),
            let decoded = try? TimeJSON.decoder().decode(TimeData.self, from: raw) {
             self.data = decoded
