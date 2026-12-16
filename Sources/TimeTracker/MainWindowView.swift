@@ -159,24 +159,8 @@ enum SidebarItem: Hashable {
 }
 
 extension Project {
-    /// The project's color, or a stable fallback derived from its id.
-    var color: Color {
-        if let hex = colorHex, let c = Color(hex: hex) { return c }
-        let palette: [Color] = [.blue, .orange, .green, .purple, .pink, .teal, .indigo, .brown]
-        let index = id.uuidString.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF }
-        return palette[index % palette.count]
-    }
-}
-
-extension Color {
-    init?(hex: String) {
-        var s = hex.trimmingCharacters(in: .whitespaces)
-        if s.hasPrefix("#") { s.removeFirst() }
-        guard s.count == 6, let v = UInt32(s, radix: 16) else { return nil }
-        self.init(red: Double((v >> 16) & 0xFF) / 255,
-                  green: Double((v >> 8) & 0xFF) / 255,
-                  blue: Double(v & 0xFF) / 255)
-    }
+    /// The project's color (its own, or a stable default from its id).
+    var color: Color { Color(hex: displayColorHex) }
 }
 
 struct ProjectDot: View {
