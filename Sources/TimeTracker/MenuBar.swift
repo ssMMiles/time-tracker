@@ -14,7 +14,7 @@ struct MenuBarLabel: View {
             let icon = model.isSelectedRunning ? "timer" : "pause.fill"
             let text = "\(project.name)  \(DurationFormat.clock(model.totalTime(project.id)))"
             if let image = PillRenderer.image(icon: icon, text: text,
-                                              color: Color(hex: project.displayColorHex)) {
+                                              color: project.color) {
                 Image(nsImage: image)
             } else {
                 Text("\(Image(systemName: icon)) \(text)")
@@ -75,17 +75,6 @@ enum PillRenderer {
     }
 }
 
-extension Color {
-    /// "#RRGGBB" (or "RRGGBB"); falls back to gray if it can't be read.
-    init(hex: String) {
-        var s = hex.trimmingCharacters(in: .whitespacesAndNewlines)
-        if s.hasPrefix("#") { s.removeFirst() }
-        guard s.count == 6, let v = UInt32(s, radix: 16) else { self = .gray; return }
-        self.init(red: Double((v >> 16) & 0xFF) / 255,
-                  green: Double((v >> 8) & 0xFF) / 255,
-                  blue: Double(v & 0xFF) / 255)
-    }
-}
 
 /// The dropdown, kept minimal:
 ///   Start/Pause, Finish        (only when a project is selected)
@@ -119,7 +108,7 @@ struct MenuContent: View {
                     set: { _ in model.select(project.id) }
                 )) {
                     let title = "\(project.name)  ·  \(DurationFormat.short(model.totalTime(project.id)))"
-                    if let dot = PillRenderer.dot(Color(hex: project.displayColorHex)) {
+                    if let dot = PillRenderer.dot(project.color) {
                         Label { Text(title) } icon: { Image(nsImage: dot) }
                     } else {
                         Text(title)

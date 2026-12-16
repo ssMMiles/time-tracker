@@ -98,7 +98,7 @@ struct ColourChooser: View {
                     hex = swatch
                 } label: {
                     Circle()
-                        .fill(Color(hex: swatch))
+                        .fill(Color(hex: swatch) ?? .gray)
                         .frame(width: 18, height: 18)
                         .overlay(Circle().strokeBorder(Color.primary.opacity(selected ? 0.8 : 0), lineWidth: 2))
                         .padding(1)
@@ -107,7 +107,7 @@ struct ColourChooser: View {
                 .help(swatch)
             }
             ColorPicker("Custom colour", selection: Binding(
-                get: { Color(hex: hex ?? Project.palette[0]) },
+                get: { Color(hex: hex ?? Project.palette[0]) ?? .gray },
                 set: { hex = Self.hexString($0) ?? hex }
             ), supportsOpacity: false)
             .labelsHidden()
