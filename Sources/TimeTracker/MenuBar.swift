@@ -21,7 +21,7 @@ struct MenuBarLabel: View {
 /// The dropdown, kept minimal:
 ///   Start/Pause, Finish        (only when a project is selected)
 ///   ─────
-///   open projects (pick one; doesn't start it, pauses anything running)
+///   open projects with all-time totals (pick one; doesn't start it, pauses anything running)
 ///   "Add Project…" when there are none open (opens the Edit window)
 ///   ─────
 ///   Edit…  (main window: breakdowns, export, manual time, projects, settings)
@@ -45,7 +45,7 @@ struct MenuContent: View {
             Button("Add Project…") { openEditWindow() }
         } else {
             ForEach(model.openProjects) { project in
-                Toggle(project.name, isOn: Binding(
+                Toggle("\(project.name)  ·  \(DurationFormat.short(model.totalTime(project.id)))", isOn: Binding(
                     get: { model.selectedProject?.id == project.id },
                     set: { _ in model.select(project.id) }
                 ))
