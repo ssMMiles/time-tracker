@@ -19,10 +19,12 @@ export interface Env {
 export interface Project {
   id: string;
   name: string;
+  description: string | null;
   colorHex: string | null;
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
+  doneAt: string | null;
 }
 
 export interface TimeEntry {
@@ -39,10 +41,12 @@ export interface TimeEntry {
 interface ProjectRow {
   id: string;
   name: string;
+  description: string | null;
   colorHex: string | null;
   createdAt: number;
   updatedAt: number;
   deletedAt: number | null;
+  doneAt: number | null;
 }
 interface EntryRow {
   id: string;
@@ -159,7 +163,7 @@ function upsertSql(table: string, cols: string[]) {
     ON CONFLICT (id) DO UPDATE SET ${all.filter((c) => c !== "id").map((c) => `${c} = excluded.${c}`).join(", ")}
     WHERE ${NEWER(table)}`;
 }
-const UPSERT_PROJECT = upsertSql("projects", ["id", "name", "color_hex", "created_at", "updated_at", "deleted_at"]);
+const UPSERT_PROJECT = upsertSql("projects", ["id", "name", "description", "color_hex", "created_at", "updated_at", "deleted_at", "done_at"]);
 const UPSERT_ENTRY = upsertSql("entries", ["id", "project_id", "start", '"end"', "note", "updated_at", "deleted_at"]);
 
 /** Apply client changes. Returns which ids were stored and which lost to a newer copy. */
@@ -175,7 +179,7 @@ async function push(env: Env, deviceId: string, projects: ProjectRow[], entries:
   const stmts: D1PreparedStatement[] = [];
   const ids: string[] = [];
   for (const p of projects) {
-    stmts.push(bump, env.DB.prepare(UPSERT_PROJECT).bind(p.id, p.name, p.colorHex, p.createdAt, p.updatedAt, p.deletedAt, deviceId));
+    stmts.push(bump, env.DB.prepare(UPSERT_PROJECT).bind(p.id, p.name, p.description, p.colorHex, p.createdAt, p.updatedAt, p.deletedAt, p.doneAt, deviceId));
     ids.push(p.id);
   }
   for (const e of entries) {
@@ -224,10 +228,12 @@ function projectFromRow(r: Record<string, unknown>): Project {
   return {
     id: r.id as string,
     name: r.name as string,
+    description: (r.description as string | null) ?? null,
     colorHex: (r.color_hex as string | null) ?? null,
     createdAt: iso(r.created_at)!,
     updatedAt: iso(r.updated_at)!,
     deletedAt: iso(r.deleted_at),
+    doneAt: iso(r.done_at),
   };
 }
 
@@ -323,10 +329,12 @@ function parseChanges(body: Obj): { projects: ProjectRow[]; entries: EntryRow[] 
     return {
       id: uuid(o, "id", w),
       name: str(o, "name", 200, { min: 1 })!,
+      description: str(o, "description", 5000, { nullable: true }),
       colorHex,
       createdAt: date(o, "createdAt", w)!,
       updatedAt: updatedAt(o, w),
       deletedAt: date(o, "deletedAt", w, true),
+      doneAt: date(o, "doneAt", w, true),
     };
   });
 

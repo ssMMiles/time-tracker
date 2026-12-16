@@ -13,7 +13,7 @@ const at = (ms: number) => new Date(ms).toISOString();
 const T0 = Date.parse("2026-12-16T09:00:00.000Z");
 
 function project(over: Record<string, unknown> = {}) {
-  return { id: id(), name: "Client A", colorHex: null, createdAt: at(T0), updatedAt: at(T0), deletedAt: null, ...over };
+  return { id: id(), name: "Client A", description: null, colorHex: null, createdAt: at(T0), updatedAt: at(T0), deletedAt: null, doneAt: null, ...over };
 }
 function entry(projectID: string, over: Record<string, unknown> = {}) {
   return { id: id(), projectID, start: at(T0), end: at(T0 + 3_600_000), note: null, updatedAt: at(T0 + 3_600_000), deletedAt: null, ...over };
@@ -59,7 +59,7 @@ describe("auth", () => {
 describe("sync", () => {
   it("round-trips projects and entries in the shared JSON format", async () => {
     const cursor = await head();
-    const p = project({ colorHex: "#FF9500" });
+    const p = project({ colorHex: "#FF9500", description: "Retainer", doneAt: at(T0 + 1000) });
     const e = entry(p.id, { note: "standup" });
     const r = await sync({ cursor, projects: [p], entries: [e] });
 
@@ -149,6 +149,13 @@ describe("sync", () => {
     expect(r.body.entries[1].note).toBe("edited");
   });
 
+  it("treats omitted optional fields as null (Swift omits nil keys)", async () => {
+    const cursor = await head();
+    const { description, colorHex, deletedAt, doneAt, ...bare } = project();
+    const r = await sync({ cursor, projects: [bare] });
+    expect(r.body.projects[0]).toMatchObject({ description: null, colorHex: null, deletedAt: null, doneAt: null });
+  });
+
   it("accepts running entries and second-precision dates", async () => {
     const cursor = await head();
     const e = entry(id(), { end: null, start: "2026-12-16T09:00:00Z", updatedAt: "2026-12-16T09:00:00+00:00" });
@@ -168,6 +175,7 @@ describe("sync", () => {
     expect(await bad({ projects: [{ ...p, id: "nope" }] })).toBe(400);
     expect(await bad({ projects: [{ ...p, name: "" }] })).toBe(400);
     expect(await bad({ projects: [{ ...p, colorHex: "orange" }] })).toBe(400);
+    expect(await bad({ projects: [{ ...p, doneAt: "soon" }] })).toBe(400);
     expect(await bad({ projects: [{ ...p, createdAt: 12345 }] })).toBe(400);
     expect(await bad({ projects: [{ ...p, updatedAt: "yesterday" }] })).toBe(400);
     expect(await bad({ projects: [{ ...p, updatedAt: at(Date.now() + 3 * 86_400_000) }] })).toBe(400);
