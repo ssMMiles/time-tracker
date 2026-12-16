@@ -6,6 +6,16 @@ selected project and its all-time total. The timer pauses when the Mac sleeps, a
 after idle time (default 5 min without input) it asks whether to remove it. Breakdowns, manual time, export,
 projects and settings live in the Edit window.
 
+## Hubstaff
+
+A project can be linked to a Hubstaff project (Edit Project → Hubstaff project). Starting,
+switching, pausing (including on sleep) or finishing a linked project does the same in the
+Hubstaff desktop app on that Mac, through the `HubstaffCLI` tool inside `Hubstaff.app`
+(Hubstaff's "scripted control", beta). The first command makes Hubstaff ask for permission:
+choose **Always allow** (also in Hubstaff's preferences). Links live in UserDefaults on each
+Mac and aren't synced; a timer started on another device doesn't start Hubstaff. The
+Settings tab can turn it off and shows Hubstaff's status and any error.
+
 Data is stored locally first (`~/Library/Application Support/TimeTracker/data.json`) and
 synced across devices through a small Cloudflare Worker (see `sync-worker/`).
 
@@ -37,6 +47,8 @@ swift test                  # core tests
 | `Sources/TimeTrackerCore/Reports.swift` | Day/week/month totals, configurable week end (`WeekSettings`), CSV export |
 | `Sources/TimeTracker/MainWindowView.swift` | Edit window: project sidebar, sheets |
 | `Sources/TimeTracker/MainWindow/` | Report (breakdown + entries), entry and project editors, export, settings |
+| `Sources/TimeTrackerCore/Hubstaff.swift` | Parses `HubstaffCLI` output; decides when to start/stop Hubstaff |
+| `Sources/TimeTracker/HubstaffController.swift` | Runs `HubstaffCLI`; per-Mac links from projects to Hubstaff projects |
 | `sync-worker/` | Cloudflare Worker + D1 sync server |
 
 ## Data model and sync rules

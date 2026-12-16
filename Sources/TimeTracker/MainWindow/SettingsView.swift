@@ -52,6 +52,7 @@ extension WeekSettings {
 struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var sync: SyncController
+    @EnvironmentObject private var hubstaff: HubstaffController
     @WeekSettingsStorage private var weekSettings
 
     @State private var syncURL = ""
@@ -113,6 +114,35 @@ struct SettingsView: View {
             }
 
             Section {
+                Toggle("Start and pause Hubstaff with this app", isOn: Binding(
+                    get: { hubstaff.isEnabled },
+                    set: { model.setHubstaffEnabled($0) }
+                ))
+                LabeledContent("Status") { hubstaffStatus }
+                LabeledContent("Linked projects") {
+                    let linked = model.projects.filter { !$0.isDeleted && hubstaff.link(for: $0.id) != nil }
+                    Text(linked.isEmpty ? "None" : linked.map(\.name).joined(separator: ", "))
+                        .foregroundStyle(linked.isEmpty ? .secondary : .primary)
+                }
+                if let error = hubstaff.lastError {
+                    Text(error).font(.caption).foregroundStyle(.red).lineLimit(3)
+                }
+                HStack {
+                    Spacer()
+                    Button("Check Hubstaff") {
+                        hubstaff.refreshStatus()
+                        hubstaff.loadProjects()
+                    }
+                    .disabled(hubstaff.cliURL == nil)
+                }
+            } header: {
+                Text("Hubstaff")
+            } footer: {
+                Text("Link a project to a Hubstaff project in Edit Project. Starting, switching, pausing or finishing a linked project does the same in the Hubstaff app on this Mac, using Hubstaff's scripted control (beta). The first time, Hubstaff asks for permission: choose Always allow. Links are kept on this Mac only.")
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
                 Toggle("Launch at login", isOn: Binding(
                     get: { model.launchesAtLogin },
                     set: { model.setLaunchAtLogin($0) }
@@ -137,6 +167,7 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .onAppear {
+            if hubstaff.cliURL != nil { hubstaff.refreshStatus() }
             syncURL = sync.baseURL?.absoluteString ?? ""
             syncToken = Keychain.token ?? ""
         }
@@ -152,6 +183,20 @@ struct SettingsView: View {
             Text("Synced \(date, format: .relative(presentation: .named))")
         case .failed(let message):
             Text("Failed: \(message)").foregroundStyle(.red).lineLimit(2)
+        }
+    }
+
+    @ViewBuilder private var hubstaffStatus: some View {
+        if hubstaff.cliURL == nil {
+            Text("Hubstaff app not found in Applications").foregroundStyle(.secondary)
+        } else if let status = hubstaff.status {
+            if status.tracking {
+                Text("Tracking \(status.projectName ?? status.projectID.map { "project \($0)" } ?? "a project")")
+            } else {
+                Text("Not tracking").foregroundStyle(.secondary)
+            }
+        } else {
+            Text("Installed").foregroundStyle(.secondary)
         }
     }
 

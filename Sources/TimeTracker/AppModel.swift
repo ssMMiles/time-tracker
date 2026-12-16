@@ -16,6 +16,9 @@ final class AppModel: ObservableObject {
     /// Background sync with the Worker. Observe it separately (it's injected
     /// as its own environment object).
     private(set) var sync: SyncController!
+    /// Starts/pauses the Hubstaff desktop app with our timer. Also injected
+    /// as its own environment object.
+    let hubstaff = HubstaffController()
 
     private var idleMonitor: IdleMonitor?
     private var ticker: Timer?
@@ -28,6 +31,7 @@ final class AppModel: ObservableObject {
         }
         sync = SyncController(store: store) { [weak self] in self?.refresh() }
         idleMonitor = IdleMonitor(model: self)
+        hubstaff.adopt(runningProjectID: store.runningEntry?.projectID)
     }
 
     // MARK: - Reading
@@ -88,6 +92,25 @@ final class AppModel: ObservableObject {
         body(store)
         refresh()
         sync?.scheduleSync()
+        followWithHubstaff()
+    }
+
+    // MARK: - Hubstaff
+
+    /// Links one of our projects to a Hubstaff project (nil unlinks). If it's
+    /// running, Hubstaff starts or stops right away to match.
+    func setHubstaffLink(_ hubstaffID: Int?, for projectID: UUID) {
+        hubstaff.setLink(hubstaffID, for: projectID)
+        followWithHubstaff()
+    }
+
+    func setHubstaffEnabled(_ on: Bool) {
+        hubstaff.isEnabled = on
+        followWithHubstaff()
+    }
+
+    private func followWithHubstaff() {
+        hubstaff.follow(runningProjectID: store.runningEntry?.projectID)
     }
 
     /// Republish after the store changed underneath us (e.g. after a sync).

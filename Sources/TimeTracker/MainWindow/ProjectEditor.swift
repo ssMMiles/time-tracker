@@ -31,9 +31,14 @@ struct ProjectDraft: Identifiable {
 /// Sheet to create a project or change its name and description.
 struct ProjectEditor: View {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var hubstaff: HubstaffController
     @Environment(\.dismiss) private var dismiss
 
     @State var draft: ProjectDraft
+    /// Linked Hubstaff project (this Mac only); nil = not linked.
+    @State private var hubstaffID: Int?
+    /// Typed id, for when Hubstaff's project list can't be loaded.
+    @State private var hubstaffIDText = ""
     /// Called with the new project's id after creating one.
     var onCreate: (UUID?) -> Void = { _ in }
 
@@ -51,6 +56,7 @@ struct ProjectEditor: View {
                 LabeledContent("Colour") {
                     ColourChooser(hex: $draft.colorHex)
                 }
+                hubstaffSection
             }
 
             HStack {
@@ -64,22 +70,70 @@ struct ProjectEditor: View {
         }
         .padding(20)
         .frame(width: 400)
+        .onAppear {
+            hubstaffID = draft.existingID.flatMap(hubstaff.link(for:))
+            hubstaffIDText = hubstaffID.map(String.init) ?? ""
+            if hubstaff.cliURL != nil, hubstaff.projects.isEmpty { hubstaff.loadProjects() }
+        }
+    }
+
+    @ViewBuilder private var hubstaffSection: some View {
+        if hubstaff.cliURL == nil {
+            LabeledContent("Hubstaff") {
+                Text("Not installed").foregroundStyle(.secondary)
+            }
+        } else if hubstaff.projects.isEmpty {
+            LabeledContent("Hubstaff project ID") {
+                HStack {
+                    TextField("Hubstaff project ID", text: $hubstaffIDText, prompt: Text("None"))
+                        .labelsHidden()
+                    if hubstaff.isLoadingProjects {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Button("Load list") { hubstaff.loadProjects() }
+                    }
+                }
+            }
+        } else {
+            Picker("Hubstaff project", selection: $hubstaffID) {
+                Text("None").tag(Int?.none)
+                Divider()
+                ForEach(hubstaff.projects) { p in
+                    Text(p.label).tag(Int?.some(p.id))
+                }
+                // Keep a link to a project Hubstaff no longer lists visible.
+                if let id = hubstaffID, hubstaff.project(id: id) == nil {
+                    Text("Project \(id)").tag(Int?.some(id))
+                }
+            }
+        }
+    }
+
+    /// The link to save, from the picker or the typed id.
+    private var chosenHubstaffID: Int? {
+        if hubstaff.projects.isEmpty {
+            return Int(hubstaffIDText.trimmingCharacters(in: .whitespaces))
+        }
+        return hubstaffID
     }
 
     private func save() {
         let description = draft.description.trimmingCharacters(in: .whitespacesAndNewlines)
         let desc = description.isEmpty ? nil : description
+        let link = hubstaff.cliURL == nil ? nil : chosenHubstaffID
         if let id = draft.existingID {
             model.updateProject(id, name: trimmedName, description: desc)
             if let hex = draft.colorHex, hex != model.project(id: id)?.displayColorHex {
                 model.setProjectColor(id, hex: hex)
             }
+            if hubstaff.cliURL != nil, link != hubstaff.link(for: id) { model.setHubstaffLink(link, for: id) }
             dismiss()
         } else {
             let created = model.addProject(name: trimmedName, description: desc)
             if let created, let hex = draft.colorHex, hex != created.colorHex {
                 model.setProjectColor(created.id, hex: hex)
             }
+            if let created, let link { model.setHubstaffLink(link, for: created.id) }
             dismiss()
             onCreate(created?.id)
         }
