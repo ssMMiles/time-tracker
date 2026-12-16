@@ -1,0 +1,50 @@
+# Time Tracker
+
+A macOS menu bar app for tracking time on projects. Click the clock in the menu bar,
+pick a project to start it, pick it again to stop. Totals, editing and export live in
+the main window ("Open Time Tracker…").
+
+Data is stored locally first (`~/Library/Application Support/TimeTracker/data.json`) and
+synced across devices through a small Cloudflare Worker (see `sync-worker/`).
+
+## Install
+
+Download the latest `TimeTracker-N` artifact from the
+[Build macOS app](../../actions/workflows/build.yml) workflow, unzip it and move
+`Time Tracker.app` to Applications. It is ad-hoc signed, so the first time
+right-click it and choose **Open** (or run `xattr -dr com.apple.quarantine "/Applications/Time Tracker.app"`).
+
+## Develop
+
+Requires macOS 13+ and Xcode 15+ (or the Swift 5.9+ toolchain).
+
+```sh
+open Package.swift          # edit and run in Xcode (scheme: TimeTracker)
+swift test                  # core tests
+./scripts/bundle.sh         # builds build/Time Tracker.app
+```
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `Sources/TimeTrackerCore/Models.swift` | `Project`, `TimeEntry`, `TimeData`, JSON coding (`TimeJSON`) |
+| `Sources/TimeTrackerCore/TimeStore.swift` | Local store: mutations, save/load, sync helpers (`changes(since:)`, `merge`) |
+| `Sources/TimeTracker/AppModel.swift` | `ObservableObject` the views use; wraps `TimeStore` |
+| `Sources/TimeTracker/MenuBar.swift` | Menu bar label and dropdown |
+| `Sources/TimeTracker/MainWindowView.swift` | Main window (totals, editing, export) |
+| `sync-worker/` | Cloudflare Worker + D1 sync server |
+
+## Data model and sync rules
+
+Shared by the Mac app, the sync Worker, and any future Windows app.
+
+- **Project**: `id` (UUID), `name`, `colorHex` (optional `#RRGGBB`), `createdAt`, `updatedAt`, `deletedAt` (optional).
+- **TimeEntry**: `id` (UUID), `projectID`, `start`, `end` (null while running), `note` (optional), `updatedAt`, `deletedAt` (optional).
+- JSON keys are camelCase. Dates are ISO 8601 UTC strings with milliseconds, e.g. `2026-12-16T07:30:00.123Z`.
+- Every change bumps `updatedAt`. On merge, the record with the newest `updatedAt` wins per `id`.
+- Deletes are soft (`deletedAt` set) so they sync; deleted records are hidden in the UI.
+  Removing a project keeps its entries, so totals and exports still include them.
+- Only one entry may be running. If a merge produces two, the one with the latest
+  `start` keeps running and the other is ended at that start time.
+- Each install has a random `deviceID` in `TimeData`; `lastSyncedAt` records the last successful sync.

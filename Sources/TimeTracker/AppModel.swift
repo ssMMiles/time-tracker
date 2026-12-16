@@ -1,0 +1,88 @@
+import AppKit
+import Foundation
+import ServiceManagement
+import TimeTrackerCore
+
+/// The app-wide state SwiftUI views observe. Wraps `TimeStore` and republishes
+/// its data after every change. Views call methods here, never the store directly.
+@MainActor
+final class AppModel: ObservableObject {
+    let store: TimeStore
+
+    @Published private(set) var data: TimeData
+    /// Ticks every second so running timers update on screen.
+    @Published private(set) var now = Date()
+
+    private var ticker: Timer?
+
+    init(store: TimeStore = TimeStore()) {
+        self.store = store
+        self.data = store.data
+        ticker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.now = Date() }
+        }
+    }
+
+    // MARK: - Reading
+
+    var projects: [Project] { store.projects }
+    var entries: [TimeEntry] { store.entries }
+    var runningEntry: TimeEntry? { store.runningEntry }
+    var runningProject: Project? { runningEntry.flatMap { store.project(id: $0.projectID) } }
+    func project(id: UUID) -> Project? { store.project(id: id) }
+
+    // MARK: - Changing (each call saves and republishes)
+
+    func toggle(_ projectID: UUID) { change { $0.toggle(projectID: projectID) } }
+    func start(_ projectID: UUID) { change { $0.start(projectID: projectID) } }
+    func stop() { change { $0.stop() } }
+    @discardableResult
+    func addProject(name: String) -> Project? {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        var created: Project?
+        change { created = $0.addProject(name: trimmed) }
+        return created
+    }
+    func renameProject(_ id: UUID, to name: String) { change { $0.renameProject(id: id, to: name) } }
+    func removeProject(_ id: UUID) { change { $0.removeProject(id: id) } }
+    func addEntry(projectID: UUID, start: Date, end: Date, note: String?) {
+        change { $0.addEntry(projectID: projectID, start: start, end: end, note: note) }
+    }
+    func updateEntry(_ entry: TimeEntry) { change { $0.updateEntry(entry) } }
+    func deleteEntry(_ id: UUID) { change { $0.deleteEntry(id: id) } }
+
+    /// Runs any store mutation (also used by the sync layer) and republishes.
+    func change(_ body: (TimeStore) -> Void) {
+        body(store)
+        data = store.data
+        now = Date()
+    }
+
+    // MARK: - Launch at login
+
+    var launchesAtLogin: Bool { SMAppService.mainApp.status == .enabled }
+
+    func setLaunchAtLogin(_ on: Bool) {
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+        } catch {
+            NSLog("TimeTracker: launch at login change failed: \(error)")
+        }
+        objectWillChange.send()
+    }
+}
+
+enum DurationFormat {
+    /// "1:05:09" for running timers.
+    static func clock(_ interval: TimeInterval) -> String {
+        let s = Int(interval)
+        return String(format: "%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60)
+    }
+
+    /// "3h 05m" for totals.
+    static func short(_ interval: TimeInterval) -> String {
+        let m = Int(interval) / 60
+        return m >= 60 ? String(format: "%dh %02dm", m / 60, m % 60) : "\(m)m"
+    }
+}

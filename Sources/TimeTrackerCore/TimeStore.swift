@@ -1,0 +1,207 @@
+import Foundation
+
+/// The local, offline-first store. Holds all data in memory and writes it to a
+/// JSON file after every change. Not thread-safe: use it from the main thread.
+public final class TimeStore {
+    public private(set) var data: TimeData
+    public let fileURL: URL
+    private let clock: () -> Date
+
+    /// ~/Library/Application Support/TimeTracker/data.json
+    public static var defaultFileURL: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return base.appendingPathComponent("TimeTracker", isDirectory: true)
+            .appendingPathComponent("data.json")
+    }
+
+    /// Loads from `fileURL`, or starts empty if the file doesn't exist yet.
+    public init(fileURL: URL = TimeStore.defaultFileURL, clock: @escaping () -> Date = Date.init) {
+        self.fileURL = fileURL
+        self.clock = clock
+        if let raw = try? Data(contentsOf: fileURL),
+           let decoded = try? TimeJSON.decoder().decode(TimeData.self, from: raw) {
+            self.data = decoded
+        } else {
+            self.data = TimeData()
+        }
+    }
+
+    // MARK: - Reading
+
+    /// Projects not deleted, oldest first.
+    public var projects: [Project] {
+        data.projects.filter { !$0.isDeleted }.sorted { $0.createdAt < $1.createdAt }
+    }
+
+    /// Entries not deleted, newest first.
+    public var entries: [TimeEntry] {
+        data.entries.filter { !$0.isDeleted }.sorted { $0.start > $1.start }
+    }
+
+    public var runningEntry: TimeEntry? {
+        data.entries.first { $0.isRunning && !$0.isDeleted }
+    }
+
+    /// Includes deleted projects, so old entries can still show a name.
+    public func project(id: UUID) -> Project? {
+        data.projects.first { $0.id == id }
+    }
+
+    // MARK: - Projects
+
+    @discardableResult
+    public func addProject(name: String, colorHex: String? = nil) -> Project {
+        let p = Project(name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+                        colorHex: colorHex, createdAt: clock())
+        data.projects.append(p)
+        persist()
+        return p
+    }
+
+    public func renameProject(id: UUID, to name: String) {
+        mutateProject(id) { $0.name = name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    }
+
+    public func setProjectColor(id: UUID, colorHex: String?) {
+        mutateProject(id) { $0.colorHex = colorHex }
+    }
+
+    /// Soft-deletes the project and stops its timer. Its entries are kept.
+    public func removeProject(id: UUID) {
+        if runningEntry?.projectID == id { stop(save: false) }
+        mutateProject(id) { $0.deletedAt = self.clock() }
+    }
+
+    // MARK: - Timer
+
+    /// Starts tracking `projectID`, stopping whatever was running.
+    public func start(projectID: UUID) {
+        guard let p = project(id: projectID), !p.isDeleted else { return }
+        stop(save: false)
+        let now = clock()
+        data.entries.append(TimeEntry(projectID: projectID, start: now, updatedAt: now))
+        persist()
+    }
+
+    /// Stops the running entry, if any.
+    public func stop() { stop(save: true) }
+
+    /// Stops if `projectID` is running, otherwise switches to it.
+    public func toggle(projectID: UUID) {
+        if runningEntry?.projectID == projectID { stop() } else { start(projectID: projectID) }
+    }
+
+    private func stop(save: Bool) {
+        let now = clock()
+        var changed = false
+        for i in data.entries.indices where data.entries[i].isRunning && !data.entries[i].isDeleted {
+            data.entries[i].end = now
+            data.entries[i].updatedAt = now
+            changed = true
+        }
+        if changed && save { persist() }
+    }
+
+    // MARK: - Entries (for the main window)
+
+    @discardableResult
+    public func addEntry(projectID: UUID, start: Date, end: Date, note: String? = nil) -> TimeEntry {
+        let e = TimeEntry(projectID: projectID, start: start, end: end, note: note, updatedAt: clock())
+        data.entries.append(e)
+        persist()
+        return e
+    }
+
+    /// Replaces the entry with the same id (bumps `updatedAt`).
+    public func updateEntry(_ entry: TimeEntry) {
+        guard let i = data.entries.firstIndex(where: { $0.id == entry.id }) else { return }
+        var e = entry
+        e.updatedAt = clock()
+        data.entries[i] = e
+        persist()
+    }
+
+    public func deleteEntry(id: UUID) {
+        guard let i = data.entries.firstIndex(where: { $0.id == id }) else { return }
+        let now = clock()
+        data.entries[i].deletedAt = now
+        data.entries[i].updatedAt = now
+        persist()
+    }
+
+    // MARK: - Sync support
+
+    /// Records changed after `date` (all records if nil), deleted ones included.
+    public func changes(since date: Date?) -> (projects: [Project], entries: [TimeEntry]) {
+        guard let date else { return (data.projects, data.entries) }
+        return (data.projects.filter { $0.updatedAt > date },
+                data.entries.filter { $0.updatedAt > date })
+    }
+
+    /// Merges records from another device: newest `updatedAt` wins per id.
+    /// If this leaves more than one running entry, the newest start keeps running.
+    public func merge(projects incomingProjects: [Project], entries incomingEntries: [TimeEntry]) {
+        data.projects = Self.lastWriteWins(data.projects, incomingProjects)
+        data.entries = Self.lastWriteWins(data.entries, incomingEntries)
+
+        let running = data.entries.indices
+            .filter { data.entries[$0].isRunning && !data.entries[$0].isDeleted }
+            .sorted { data.entries[$0].start > data.entries[$1].start }
+        if running.count > 1 {
+            let keeper = data.entries[running[0]]
+            let now = clock()
+            for i in running.dropFirst() {
+                data.entries[i].end = keeper.start
+                data.entries[i].updatedAt = now
+            }
+        }
+        persist()
+    }
+
+    public func setLastSyncedAt(_ date: Date?) {
+        data.lastSyncedAt = date
+        persist()
+    }
+
+    private static func lastWriteWins<T: Identifiable>(_ local: [T], _ incoming: [T]) -> [T]
+    where T.ID == UUID, T: SyncRecord {
+        var byID = Dictionary(local.map { ($0.id, $0) }, uniquingKeysWith: { a, b in a.updatedAt >= b.updatedAt ? a : b })
+        for r in incoming {
+            if let existing = byID[r.id], existing.updatedAt >= r.updatedAt { continue }
+            byID[r.id] = r
+        }
+        // Keep local order stable, append new ones at the end.
+        var seen = Set<UUID>()
+        var result: [T] = []
+        for r in local + incoming where !seen.contains(r.id) {
+            seen.insert(r.id)
+            if let winner = byID[r.id] { result.append(winner) }
+        }
+        return result
+    }
+
+    // MARK: - Persistence
+
+    private func mutateProject(_ id: UUID, _ change: (inout Project) -> Void) {
+        guard let i = data.projects.firstIndex(where: { $0.id == id }) else { return }
+        change(&data.projects[i])
+        data.projects[i].updatedAt = clock()
+        persist()
+    }
+
+    private func persist() {
+        do { try save() } catch { NSLog("TimeTracker: failed to save data: \(error)") }
+    }
+
+    public func save() throws {
+        try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        let raw = try TimeJSON.encoder().encode(data)
+        try raw.write(to: fileURL, options: .atomic)
+    }
+}
+
+/// Anything that merges by `updatedAt`.
+public protocol SyncRecord { var updatedAt: Date { get } }
+extension Project: SyncRecord {}
+extension TimeEntry: SyncRecord {}

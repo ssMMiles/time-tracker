@@ -1,0 +1,23 @@
+name: Build macOS app
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test core
+        run: swift test
+      - name: Build app bundle
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: ./scripts/bundle.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TimeTracker-${{ github.run_number }}
+          path: build/TimeTracker.zip
