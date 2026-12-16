@@ -44,6 +44,18 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
 
     public var isDeleted: Bool { deletedAt != nil }
     public var isDone: Bool { doneAt != nil }
+
+    /// Colors new projects get, in order.
+    public static let palette = [
+        "#4F7CFF", "#2FB67C", "#F2994A", "#E05A8A", "#9B6CF2", "#1FB3C9", "#E0B43A", "#F25C54",
+    ]
+
+    /// `colorHex`, or a stable palette color picked from the id when unset.
+    public var displayColorHex: String {
+        if let colorHex { return colorHex }
+        let sum = withUnsafeBytes(of: id.uuid) { $0.reduce(0) { $0 + Int($1) } }
+        return Self.palette[sum % Self.palette.count]
+    }
 }
 
 /// One block of time on a project. `end == nil` means the timer is running.

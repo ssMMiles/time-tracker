@@ -2,21 +2,79 @@ import AppKit
 import SwiftUI
 import TimeTrackerCore
 
-/// The menu bar item: selected project and its all-time total,
-/// or just a clock icon when nothing is selected.
+/// The menu bar item: a pill tinted with the selected project's colour holding
+/// its name and all-time total, or just a clock icon when nothing is selected.
+/// Menu bar labels can only show text and images, so the pill is rendered to an
+/// image (re-rendered every tick).
 struct MenuBarLabel: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
         if let project = model.selectedProject {
-            let icon = model.isSelectedRunning ? "timer" : "pause.circle"
-            Text("\(Image(systemName: icon)) \(project.name) \(DurationFormat.clock(model.totalTime(project.id)))")
-                .monospacedDigit()
+            let icon = model.isSelectedRunning ? "timer" : "pause.fill"
+            let text = "\(project.name)  \(DurationFormat.clock(model.totalTime(project.id)))"
+            if let image = PillRenderer.image(icon: icon, text: text,
+                                              color: project.color) {
+                Image(nsImage: image)
+            } else {
+                Text("\(Image(systemName: icon)) \(text)")
+            }
         } else {
             Image(systemName: "clock")
         }
     }
 }
+
+private struct PillView: View {
+    let icon: String
+    let text: String
+    let color: Color
+    let dark: Bool
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(color)
+            Text(text)
+                .font(.system(size: 12, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(dark ? Color.white : Color.black.opacity(0.85))
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 18)
+        .background(Capsule().fill(color.opacity(dark ? 0.32 : 0.2)))
+        .overlay(Capsule().strokeBorder(color.opacity(0.65), lineWidth: 1))
+        .padding(.vertical, 1)
+    }
+}
+
+@MainActor
+enum PillRenderer {
+    static var menuBarIsDark: Bool {
+        NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+    }
+
+    static func image(icon: String, text: String, color: Color) -> NSImage? {
+        let dark = menuBarIsDark
+        let renderer = ImageRenderer(content: PillView(icon: icon, text: text, color: color, dark: dark)
+            .environment(\.colorScheme, dark ? .dark : .light))
+        renderer.scale = NSScreen.main?.backingScaleFactor ?? 2
+        guard let image = renderer.nsImage else { return nil }
+        image.isTemplate = false
+        return image
+    }
+
+    /// A small filled circle in the project's colour, for dropdown rows.
+    static func dot(_ color: Color) -> NSImage? {
+        let renderer = ImageRenderer(content: Circle().fill(color).frame(width: 9, height: 9).padding(1))
+        renderer.scale = NSScreen.main?.backingScaleFactor ?? 2
+        guard let image = renderer.nsImage else { return nil }
+        image.isTemplate = false
+        return image
+    }
+}
+
 
 /// The dropdown, kept minimal:
 ///   Start/Pause, Finish        (only when a project is selected)
@@ -45,10 +103,17 @@ struct MenuContent: View {
             Button("Add Project…") { openEditWindow() }
         } else {
             ForEach(model.openProjects) { project in
-                Toggle("\(project.name)  ·  \(DurationFormat.short(model.totalTime(project.id)))", isOn: Binding(
+                Toggle(isOn: Binding(
                     get: { model.selectedProject?.id == project.id },
                     set: { _ in model.select(project.id) }
-                ))
+                )) {
+                    let title = "\(project.name)  ·  \(DurationFormat.short(model.totalTime(project.id)))"
+                    if let dot = PillRenderer.dot(project.color) {
+                        Label { Text(title) } icon: { Image(nsImage: dot) }
+                    } else {
+                        Text(title)
+                    }
+                }
             }
         }
 
