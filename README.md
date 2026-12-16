@@ -17,7 +17,9 @@ Hubstaff desktop app on that Mac, through the `HubstaffCLI` tool inside `Hubstaf
 (Hubstaff's "scripted control", beta). The first command makes Hubstaff ask for permission:
 choose **Always allow** (also in Hubstaff's preferences). Links live in UserDefaults on each
 Mac and aren't synced; a timer started on another device doesn't start Hubstaff. The
-Settings tab can turn it off and shows Hubstaff's status and any error.
+Settings tab can turn it off and shows Hubstaff's status and any error. Hubstaff is started
+hidden when needed (no `--autostart`), and if a command brings it to the front, focus goes
+back to the app you were in (and Hubstaff is hidden again if it was hidden before).
 
 ## Install
 

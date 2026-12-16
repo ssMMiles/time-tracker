@@ -81,9 +81,9 @@ final class HubstaffController: ObservableObject {
         guard let command = reconciler.command(for: desired(for: runningProjectID)) else { return }
         switch command {
         case .start(let id):
-            run(["start_project", String(id), "--autostart"]) { [weak self] _ in self?.refreshStatus() }
+            run(["start_project", String(id)], launch: true) { _ in }
         case .stop:
-            run(["stop"]) { [weak self] _ in self?.refreshStatus() }
+            run(["stop"]) { _ in }
         }
     }
 
@@ -97,7 +97,7 @@ final class HubstaffController: ObservableObject {
     func loadProjects() {
         guard !isLoadingProjects else { return }
         isLoadingProjects = true
-        run(["projects", "--autostart"]) { [weak self] output in
+        run(["projects"], launch: true) { [weak self] output in
             guard let self else { return }
             self.isLoadingProjects = false
             guard let output else { return }
@@ -119,26 +119,123 @@ final class HubstaffController: ObservableObject {
     // MARK: - Running the CLI
 
     /// Runs HubstaffCLI with `arguments`; `done` gets stdout on success, or
-    /// nil after a failure (recorded in `lastError`).
-    private func run(_ arguments: [String], done: @escaping @MainActor (String?) -> Void) {
+    /// nil after a failure (recorded in `lastError`). With `launch`, starts
+    /// Hubstaff first (hidden) if it isn't running. Hubstaff tends to bring
+    /// itself to the front when scripted, so focus goes back to whatever app
+    /// you were in once the command finishes.
+    private func run(_ arguments: [String], launch: Bool = false, done: @escaping @MainActor (String?) -> Void) {
         guard let cli = cliURL else {
             lastError = "Hubstaff isn't installed in Applications."
             done(nil)
             return
         }
-        queue.async {
-            let result = Self.execute(cli, arguments)
-            Task { @MainActor [weak self] in
-                switch result {
-                case .success(let output):
-                    self?.lastError = nil
-                    done(output)
-                case .failure(let message):
-                    NSLog("TimeTracker: HubstaffCLI \(arguments.joined(separator: " ")) failed: \(message)")
-                    self?.lastError = message
-                    done(nil)
+        let appURL = cli.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let wasRunning = hubstaffApp(at: appURL)
+        let wasVisible = wasRunning.map { !$0.isHidden } ?? false
+        let previous = NSWorkspace.shared.frontmostApplication.flatMap { isHubstaff($0, appURL) ? nil : $0 }
+        guardFocus(start: previous, appURL: appURL, hideAfter: !wasVisible)
+
+        let go = { [weak self] in
+            guard let self else { return }
+            self.queue.async {
+                let result = Self.execute(cli, arguments)
+                Task { @MainActor [weak self] in
+                    self?.restoreFocus()
+                    switch result {
+                    case .success(let output):
+                        self?.lastError = nil
+                        done(output)
+                    case .failure(let message):
+                        NSLog("TimeTracker: HubstaffCLI \(arguments.joined(separator: " ")) failed: \(message)")
+                        self?.lastError = message
+                        done(nil)
+                    }
                 }
             }
+        }
+        if launch && wasRunning == nil {
+            launchHidden(appURL) { go() }
+        } else {
+            go()
+        }
+    }
+
+    // MARK: - Keeping Hubstaff out of the way
+
+    private func hubstaffApp(at appURL: URL) -> NSRunningApplication? {
+        NSWorkspace.shared.runningApplications.first { isHubstaff($0, appURL) }
+    }
+
+    private func isHubstaff(_ app: NSRunningApplication, _ appURL: URL) -> Bool {
+        app.bundleURL?.standardizedFileURL == appURL.standardizedFileURL
+    }
+
+    /// Opens Hubstaff without activating it, then waits (up to 20 s) for it
+    /// to get going before `then`.
+    private func launchHidden(_ appURL: URL, then: @escaping @MainActor () -> Void) {
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = false
+        config.hides = true
+        NSWorkspace.shared.openApplication(at: appURL, configuration: config) { _, error in
+            Task { @MainActor in
+                if let error { NSLog("TimeTracker: launching Hubstaff failed: \(error)") }
+                // Give it time to sign in and open its scripting socket.
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                then()
+            }
+        }
+    }
+
+    /// The app to return focus to, while commands are running.
+    private var focusReturnApp: NSRunningApplication?
+    private var focusAppURL: URL?
+    private var hideHubstaffAfter = false
+    private var commandsInFlight = 0
+    /// Keep bouncing focus back for a moment after the last command, since
+    /// Hubstaff can activate a beat late.
+    private var guardUntil = Date.distantPast
+    private var activationObserver: NSObjectProtocol?
+
+    private func guardFocus(start previous: NSRunningApplication?, appURL: URL, hideAfter: Bool) {
+        if commandsInFlight == 0 || focusReturnApp == nil {
+            focusReturnApp = previous
+            hideHubstaffAfter = hideAfter
+        }
+        focusAppURL = appURL
+        commandsInFlight += 1
+        if activationObserver == nil {
+            activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+            ) { [weak self] note in
+                let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                Task { @MainActor in self?.didActivate(app) }
+            }
+        }
+    }
+
+    private func restoreFocus() {
+        commandsInFlight = max(0, commandsInFlight - 1)
+        guard commandsInFlight == 0 else { return }
+        guardUntil = Date().addingTimeInterval(3)
+        if let url = focusAppURL, let front = NSWorkspace.shared.frontmostApplication, isHubstaff(front, url) {
+            sendFocusBack()
+        }
+    }
+
+    /// While a command runs Hubstaff may show its scripted-control permission
+    /// prompt, so leave it in front until the command finishes; after that,
+    /// any activation in the grace period is bounced straight back.
+    private func didActivate(_ app: NSRunningApplication?) {
+        guard let app, let url = focusAppURL, isHubstaff(app, url),
+              commandsInFlight == 0, Date() < guardUntil else { return }
+        sendFocusBack()
+    }
+
+    private func sendFocusBack() {
+        guard let url = focusAppURL else { return }
+        if hideHubstaffAfter { hubstaffApp(at: url)?.hide() }
+        if let previous = focusReturnApp, !previous.isTerminated {
+            if #available(macOS 14, *) { previous.activate() } else { previous.activate(options: []) }
         }
     }
 
