@@ -6,6 +6,9 @@ selected project and its all-time total. The timer pauses when the Mac sleeps, a
 after idle time (default 5 min without input) it asks whether to remove it. Breakdowns, manual time, export,
 projects and settings live in the Edit window.
 
+Data is stored locally first (`~/Library/Application Support/TimeTracker/data.json`) and
+synced across devices through a small Cloudflare Worker (see `sync-worker/`).
+
 ## Hubstaff
 
 A project can be linked to a Hubstaff project (Edit Project → Hubstaff project). Starting,
@@ -15,9 +18,6 @@ Hubstaff desktop app on that Mac, through the `HubstaffCLI` tool inside `Hubstaf
 choose **Always allow** (also in Hubstaff's preferences). Links live in UserDefaults on each
 Mac and aren't synced; a timer started on another device doesn't start Hubstaff. The
 Settings tab can turn it off and shows Hubstaff's status and any error.
-
-Data is stored locally first (`~/Library/Application Support/TimeTracker/data.json`) and
-synced across devices through a small Cloudflare Worker (see `sync-worker/`).
 
 ## Install
 
