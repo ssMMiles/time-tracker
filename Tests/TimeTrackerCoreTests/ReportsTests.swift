@@ -128,12 +128,12 @@ final class ReportsTests: XCTestCase {
         let e = TimeEntry(projectID: a, start: date("2026-12-15T09:00:00Z"), end: date("2026-12-15T10:00:00Z"))
         let range = DateInterval(start: date("2026-12-14T00:00:00Z"), end: date("2026-12-21T00:00:00Z"))
         let csv = CSVExport.csv(entries: [e], range: range, projectName: { _ in "A" },
-                                timeZone: TimeZone(identifier: "UTC")!,
+                                timeZone: TimeZone(identifier: "Europe/Paris")!,
                                 secondTimeZone: TimeZone(identifier: "America/New_York")!)
         let lines = csv.components(separatedBy: "\r\n").filter { !$0.isEmpty }
         XCTAssertEqual(lines, [
-            "Project,Date (UTC),Start (UTC),End (UTC),Date (America/New_York),Start (America/New_York),End (America/New_York),Hours,Duration,Note",
-            "A,2026-12-15,09:00,10:00,2026-12-15,04:00,05:00,1.00,1:00,",
+            "Project,Date (Europe/Paris),Start (Europe/Paris),End (Europe/Paris),Date (America/New_York),Start (America/New_York),End (America/New_York),Hours,Duration,Note",
+            "A,2026-12-15,10:00,11:00,2026-12-15,04:00,05:00,1.00,1:00,",
             "Total,,,,,,,1.00,1:00,",
         ])
     }
