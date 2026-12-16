@@ -13,6 +13,10 @@ final class AppModel: ObservableObject {
     /// Ticks every second so running timers update on screen.
     @Published private(set) var now = Date()
 
+    /// Background sync with the Worker. Observe it separately (it's injected
+    /// as its own environment object).
+    private(set) var sync: SyncController!
+
     private var ticker: Timer?
 
     init(store: TimeStore = TimeStore()) {
@@ -21,30 +25,52 @@ final class AppModel: ObservableObject {
         ticker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.now = Date() }
         }
+        sync = SyncController(store: store) { [weak self] in self?.refresh() }
     }
 
     // MARK: - Reading
 
+    /// All projects, done ones included (for the Edit window).
     var projects: [Project] { store.projects }
+    /// Projects not marked done (for the dropdown).
+    var openProjects: [Project] { store.openProjects }
     var entries: [TimeEntry] { store.entries }
     var runningEntry: TimeEntry? { store.runningEntry }
     var runningProject: Project? { runningEntry.flatMap { store.project(id: $0.projectID) } }
+    var selectedProject: Project? { store.selectedProject }
+    var isSelectedRunning: Bool { store.isSelectedRunning }
+    /// Time on the selected project since it was picked; ticks with `now`.
+    var selectedSessionTotal: TimeInterval { store.selectedSessionTotal(now: now) }
     func project(id: UUID) -> Project? { store.project(id: id) }
 
     // MARK: - Changing (each call saves and republishes)
 
+    func select(_ projectID: UUID) { change { $0.select(projectID: projectID) } }
+    func startSelected() { change { $0.startSelected() } }
+    func pause() { change { $0.pause() } }
+    func finish() { change { $0.finish() } }
     func toggle(_ projectID: UUID) { change { $0.toggle(projectID: projectID) } }
     func start(_ projectID: UUID) { change { $0.start(projectID: projectID) } }
     func stop() { change { $0.stop() } }
     @discardableResult
-    func addProject(name: String) -> Project? {
+    func addProject(name: String, description: String? = nil) -> Project? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         var created: Project?
-        change { created = $0.addProject(name: trimmed) }
+        change { created = $0.addProject(name: trimmed, description: description) }
         return created
     }
     func renameProject(_ id: UUID, to name: String) { change { $0.renameProject(id: id, to: name) } }
+    func updateProject(_ id: UUID, name: String, description: String?) {
+        change { $0.updateProject(id: id, name: name, description: description) }
+    }
+    func setProjectDone(_ id: UUID, _ done: Bool) { change { $0.setProjectDone(id: id, done) } }
+    func setProjectDescription(_ id: UUID, to description: String?) {
+        change { $0.setProjectDescription(id: id, to: description) }
+    }
+    func addMinutes(_ minutes: Double, projectID: UUID, note: String? = nil) {
+        change { $0.addMinutes(minutes, projectID: projectID, note: note) }
+    }
     func removeProject(_ id: UUID) { change { $0.removeProject(id: id) } }
     func addEntry(projectID: UUID, start: Date, end: Date, note: String?) {
         change { $0.addEntry(projectID: projectID, start: start, end: end, note: note) }
@@ -55,6 +81,12 @@ final class AppModel: ObservableObject {
     /// Runs any store mutation (also used by the sync layer) and republishes.
     func change(_ body: (TimeStore) -> Void) {
         body(store)
+        refresh()
+        sync?.scheduleSync()
+    }
+
+    /// Republish after the store changed underneath us (e.g. after a sync).
+    func refresh() {
         data = store.data
         now = Date()
     }

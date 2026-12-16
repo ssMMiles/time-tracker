@@ -10,29 +10,40 @@ import Foundation
 public struct Project: Codable, Identifiable, Hashable, Sendable {
     public var id: UUID
     public var name: String
+    /// Optional free-text description.
+    public var description: String?
     /// Optional "#RRGGBB" color for the UI.
     public var colorHex: String?
     public var createdAt: Date
     public var updatedAt: Date
     public var deletedAt: Date?
+    /// Set when the project is marked done (Finish in the dropdown, or in the
+    /// Edit window). Done projects are hidden from the dropdown but still shown
+    /// in the Edit window, totals and exports. Clear it to reopen.
+    public var doneAt: Date?
 
     public init(
         id: UUID = UUID(),
         name: String,
+        description: String? = nil,
         colorHex: String? = nil,
         createdAt: Date,
         updatedAt: Date? = nil,
-        deletedAt: Date? = nil
+        deletedAt: Date? = nil,
+        doneAt: Date? = nil
     ) {
         self.id = id
         self.name = name
+        self.description = description
         self.colorHex = colorHex
         self.createdAt = createdAt
         self.updatedAt = updatedAt ?? createdAt
         self.deletedAt = deletedAt
+        self.doneAt = doneAt
     }
 
     public var isDeleted: Bool { deletedAt != nil }
+    public var isDone: Bool { doneAt != nil }
 }
 
 /// One block of time on a project. `end == nil` means the timer is running.
@@ -91,21 +102,30 @@ public struct TimeData: Codable, Equatable, Sendable {
     public var deviceID: UUID
     public var projects: [Project]
     public var entries: [TimeEntry]
-    /// Set by the sync layer after a successful sync.
+    /// Local time the last successful sync started; local changes with a newer
+    /// `updatedAt` are pushed on the next sync.
     public var lastSyncedAt: Date?
+    /// Opaque position in the server's change feed, returned by the sync Worker.
+    public var syncCursor: String?
+    /// The project picked in the dropdown (this device only, never synced).
+    public var selectedProjectID: UUID?
+    /// When it was picked; the menu bar total counts time since then.
+    public var selectedAt: Date?
 
     public init(
         schemaVersion: Int = TimeData.currentSchemaVersion,
         deviceID: UUID = UUID(),
         projects: [Project] = [],
         entries: [TimeEntry] = [],
-        lastSyncedAt: Date? = nil
+        lastSyncedAt: Date? = nil,
+        syncCursor: String? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.deviceID = deviceID
         self.projects = projects
         self.entries = entries
         self.lastSyncedAt = lastSyncedAt
+        self.syncCursor = syncCursor
     }
 }
 

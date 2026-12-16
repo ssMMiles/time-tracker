@@ -33,6 +33,9 @@ public final class TimeStore {
         data.projects.filter { !$0.isDeleted }.sorted { $0.createdAt < $1.createdAt }
     }
 
+    /// Projects for the dropdown: not deleted and not done, oldest first.
+    public var openProjects: [Project] { projects.filter { !$0.isDone } }
+
     /// Entries not deleted, newest first.
     public var entries: [TimeEntry] {
         data.entries.filter { !$0.isDeleted }.sorted { $0.start > $1.start }
@@ -50,8 +53,9 @@ public final class TimeStore {
     // MARK: - Projects
 
     @discardableResult
-    public func addProject(name: String, colorHex: String? = nil) -> Project {
+    public func addProject(name: String, description: String? = nil, colorHex: String? = nil) -> Project {
         let p = Project(name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+                        description: Self.clean(description),
                         colorHex: colorHex, createdAt: clock())
         data.projects.append(p)
         persist()
@@ -62,6 +66,22 @@ public final class TimeStore {
         mutateProject(id) { $0.name = name.trimmingCharacters(in: .whitespacesAndNewlines) }
     }
 
+    public func updateProject(id: UUID, name: String, description: String?) {
+        mutateProject(id) {
+            $0.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            $0.description = Self.clean(description)
+        }
+    }
+
+    public func setProjectDescription(id: UUID, to description: String?) {
+        mutateProject(id) { $0.description = Self.clean(description) }
+    }
+
+    private static func clean(_ text: String?) -> String? {
+        let t = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return t.isEmpty ? nil : t
+    }
+
     public func setProjectColor(id: UUID, colorHex: String?) {
         mutateProject(id) { $0.colorHex = colorHex }
     }
@@ -69,16 +89,86 @@ public final class TimeStore {
     /// Soft-deletes the project and stops its timer. Its entries are kept.
     public func removeProject(id: UUID) {
         if runningEntry?.projectID == id { stop(save: false) }
+        if data.selectedProjectID == id { data.selectedProjectID = nil; data.selectedAt = nil }
         mutateProject(id) { $0.deletedAt = self.clock() }
+    }
+
+    // MARK: - Selection (the dropdown's flow)
+    //
+    // Pick a project (doesn't start it; pauses whatever was running), then
+    // Start / Pause as often as you like, then Finish to stop and clear it.
+
+    public var selectedProject: Project? {
+        data.selectedProjectID.flatMap(project(id:)).flatMap { $0.isDeleted ? nil : $0 }
+    }
+
+    public var isSelectedRunning: Bool {
+        guard let id = data.selectedProjectID else { return false }
+        return runningEntry?.projectID == id
+    }
+
+    /// Selects a project without starting it. Pauses anything running.
+    /// Re-selecting the current project changes nothing.
+    public func select(projectID: UUID) {
+        guard data.selectedProjectID != projectID,
+              let p = project(id: projectID), !p.isDeleted else { return }
+        stop(save: false)
+        data.selectedProjectID = projectID
+        data.selectedAt = clock()
+        if p.isDone { mutateProject(projectID) { $0.doneAt = nil } } else { persist() }
+    }
+
+    /// Starts (or resumes) the selected project.
+    public func startSelected() {
+        guard let id = selectedProject?.id, !isSelectedRunning else { return }
+        start(projectID: id)
+    }
+
+    /// Pauses the selected project, keeping it selected.
+    public func pause() { stop() }
+
+    /// Stops the timer, marks the selected project done (hiding it from the
+    /// dropdown) and clears the selection.
+    public func finish() {
+        guard let id = data.selectedProjectID else { stop(); return }
+        setProjectDone(id: id, true)
+    }
+
+    /// Marks a project done or reopens it. Marking done stops its timer and
+    /// clears it from the selection.
+    public func setProjectDone(id: UUID, _ done: Bool) {
+        if done {
+            if runningEntry?.projectID == id { stop(save: false) }
+            if data.selectedProjectID == id { data.selectedProjectID = nil; data.selectedAt = nil }
+        }
+        mutateProject(id) { $0.doneAt = done ? ($0.doneAt ?? self.clock()) : nil }
+    }
+
+    /// Time on the selected project since it was selected (across pauses).
+    public func selectedSessionTotal(now: Date = Date()) -> TimeInterval {
+        guard let id = data.selectedProjectID, let since = data.selectedAt else { return 0 }
+        let window = DateInterval(start: since, end: max(since, now))
+        return data.entries
+            .filter { $0.projectID == id && !$0.isDeleted }
+            .reduce(0) { $0 + $1.duration(in: window, now: now) }
     }
 
     // MARK: - Timer
 
-    /// Starts tracking `projectID`, stopping whatever was running.
+    /// Starts tracking `projectID`, stopping whatever was running. Also makes it
+    /// the selected project if it isn't already.
     public func start(projectID: UUID) {
         guard let p = project(id: projectID), !p.isDeleted else { return }
         stop(save: false)
         let now = clock()
+        if data.selectedProjectID != projectID {
+            data.selectedProjectID = projectID
+            data.selectedAt = now
+        }
+        if p.isDone, let i = data.projects.firstIndex(where: { $0.id == projectID }) {
+            data.projects[i].doneAt = nil
+            data.projects[i].updatedAt = now
+        }
         data.entries.append(TimeEntry(projectID: projectID, start: now, updatedAt: now))
         persist()
     }
@@ -103,6 +193,13 @@ public final class TimeStore {
     }
 
     // MARK: - Entries (for the main window)
+
+    /// Logs `minutes` of manual time ending now (or at `endingAt`).
+    @discardableResult
+    public func addMinutes(_ minutes: Double, projectID: UUID, endingAt end: Date? = nil, note: String? = nil) -> TimeEntry {
+        let endDate = end ?? clock()
+        return addEntry(projectID: projectID, start: endDate.addingTimeInterval(-minutes * 60), end: endDate, note: note)
+    }
 
     @discardableResult
     public func addEntry(projectID: UUID, start: Date, end: Date, note: String? = nil) -> TimeEntry {
@@ -160,6 +257,18 @@ public final class TimeStore {
 
     public func setLastSyncedAt(_ date: Date?) {
         data.lastSyncedAt = date
+        persist()
+    }
+
+    public func setSyncCursor(_ cursor: String?) {
+        data.syncCursor = cursor
+        persist()
+    }
+
+    /// Forget sync progress so the next sync pushes and pulls everything.
+    public func resetSyncState() {
+        data.syncCursor = nil
+        data.lastSyncedAt = nil
         persist()
     }
 

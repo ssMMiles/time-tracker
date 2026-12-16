@@ -1,8 +1,9 @@
 # Time Tracker
 
-A macOS menu bar app for tracking time on projects. Click the clock in the menu bar,
-pick a project to start it, pick it again to stop. Totals, editing and export live in
-the main window ("Open Time Tracker…").
+A macOS menu bar app for tracking time on projects. Click the clock in the menu bar, pick a
+project, then Start / Pause as needed and Finish to mark it done. The menu bar shows the
+selected project and its time since you picked it. Breakdowns, manual time, export,
+projects and settings live in the Edit window.
 
 Data is stored locally first (`~/Library/Application Support/TimeTracker/data.json`) and
 synced across devices through a small Cloudflare Worker (see `sync-worker/`).
@@ -39,12 +40,14 @@ swift test                  # core tests
 
 Shared by the Mac app, the sync Worker, and any future Windows app.
 
-- **Project**: `id` (UUID), `name`, `colorHex` (optional `#RRGGBB`), `createdAt`, `updatedAt`, `deletedAt` (optional).
+- **Project**: `id` (UUID), `name`, `description` (optional), `colorHex` (optional `#RRGGBB`), `createdAt`, `updatedAt`, `deletedAt` (optional), `doneAt` (optional; set when marked done).
 - **TimeEntry**: `id` (UUID), `projectID`, `start`, `end` (null while running), `note` (optional), `updatedAt`, `deletedAt` (optional).
 - JSON keys are camelCase. Dates are ISO 8601 UTC strings with milliseconds, e.g. `2026-12-16T07:30:00.123Z`.
 - Every change bumps `updatedAt`. On merge, the record with the newest `updatedAt` wins per `id`.
 - Deletes are soft (`deletedAt` set) so they sync; deleted records are hidden in the UI.
   Removing a project keeps its entries, so totals and exports still include them.
+- Done projects (`doneAt` set) are hidden from the dropdown but still shown in the Edit window, totals and exports.
+- `selectedProjectID`/`selectedAt` in `TimeData` are this device's dropdown selection and are never synced.
 - Only one entry may be running. If a merge produces two, the one with the latest
   `start` keeps running and the other is ended at that start time.
 - Each install has a random `deviceID` in `TimeData`; `lastSyncedAt` records the last successful sync.

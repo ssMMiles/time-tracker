@@ -17,6 +17,7 @@ struct TimeTrackerApp: App {
         Window("Time Tracker", id: WindowID.main) {
             MainWindowView()
                 .environmentObject(model)
+                .environmentObject(model.sync)
         }
         .defaultSize(width: 720, height: 520)
     }

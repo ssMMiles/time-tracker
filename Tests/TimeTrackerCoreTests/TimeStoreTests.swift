@@ -90,3 +90,67 @@ final class TimeStoreTests: XCTestCase {
         XCTAssertTrue(json.contains("2027-01-15T08:00:00.500Z"), json)
     }
 }
+
+final class SelectionTests: XCTestCase {
+    private var now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func makeStore() -> TimeStore {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString).appendingPathComponent("data.json")
+        return TimeStore(fileURL: url, clock: { [unowned self] in self.now })
+    }
+
+    func testSelectStartPauseFinish() {
+        let store = makeStore()
+        let a = store.addProject(name: "A", description: "  ")
+        let b = store.addProject(name: "B", description: "Client work")
+        XCTAssertNil(a.description)
+        XCTAssertEqual(b.description, "Client work")
+
+        store.select(projectID: a.id)
+        XCTAssertNil(store.runningEntry, "selecting doesn't start")
+        store.startSelected()
+        now += 600
+        store.pause()
+        XCTAssertFalse(store.isSelectedRunning)
+        now += 1000
+        store.startSelected()
+        now += 300
+        XCTAssertEqual(store.selectedSessionTotal(now: now), 900)
+
+        store.select(projectID: b.id) // pauses A
+        XCTAssertNil(store.runningEntry)
+        XCTAssertEqual(store.selectedProject?.id, b.id)
+        XCTAssertEqual(store.selectedSessionTotal(now: now), 0)
+
+        store.startSelected()
+        now += 60
+        store.finish()
+        XCTAssertNil(store.runningEntry)
+        XCTAssertNil(store.selectedProject)
+        XCTAssertEqual(store.entries.count, 3)
+        XCTAssertEqual(store.openProjects.map(\.name), ["A"], "finished B hidden from dropdown")
+        XCTAssertEqual(store.projects.count, 2, "but still listed for the Edit window")
+
+        store.setProjectDone(id: b.id, false)
+        XCTAssertEqual(store.openProjects.count, 2)
+        store.setProjectDone(id: a.id, true)
+        XCTAssertEqual(store.openProjects.map(\.name), ["B"])
+    }
+
+    func testAddMinutes() {
+        let store = makeStore()
+        let a = store.addProject(name: "A")
+        let e = store.addMinutes(45, projectID: a.id)
+        XCTAssertEqual(e.duration(now: now), 2700)
+        XCTAssertEqual(e.end, now)
+    }
+
+    func testRemovingSelectedProjectClearsSelection() {
+        let store = makeStore()
+        let a = store.addProject(name: "A")
+        store.select(projectID: a.id)
+        store.removeProject(id: a.id)
+        XCTAssertNil(store.selectedProject)
+    }
+}
