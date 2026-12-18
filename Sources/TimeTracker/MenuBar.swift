@@ -3,7 +3,7 @@ import SwiftUI
 import TimeTrackerCore
 
 /// The menu bar item: a pill tinted with the selected project's colour holding
-/// its name and all-time total, or just a clock icon when nothing is selected.
+/// its name, all-time total and (with an hourly rate) all-time earnings, or just a clock icon when nothing is selected.
 /// Menu bar labels can only show text and images, so the pill is rendered to an
 /// image (re-rendered every tick).
 struct MenuBarLabel: View {
@@ -12,7 +12,8 @@ struct MenuBarLabel: View {
     var body: some View {
         if let project = model.selectedProject {
             let icon = model.isSelectedRunning ? "timer" : "pause.fill"
-            let text = "\(project.name)  \(DurationFormat.clock(model.totalTime(project.id)))"
+            var text = "\(project.name)  \(DurationFormat.clock(model.totalTime(project.id)))"
+            if let money = model.earningsText(project.id) { text += "  \(money)" }
             if let image = PillRenderer.image(icon: icon, text: text,
                                               color: project.color) {
                 Image(nsImage: image)
@@ -107,7 +108,8 @@ struct MenuContent: View {
                     get: { model.selectedProject?.id == project.id },
                     set: { _ in model.select(project.id) }
                 )) {
-                    let title = "\(project.name)  ·  \(DurationFormat.short(model.totalTime(project.id)))"
+                    let money = model.earningsText(project.id).map { "  ·  \($0)" } ?? ""
+                    let title = "\(project.name)  ·  \(DurationFormat.short(model.totalTime(project.id)))\(money)"
                     if let dot = PillRenderer.dot(project.color) {
                         Label { Text(title) } icon: { Image(nsImage: dot) }
                     } else {

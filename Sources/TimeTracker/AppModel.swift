@@ -50,6 +50,13 @@ final class AppModel: ObservableObject {
     /// All-time total for a project; ticks with `now`.
     func totalTime(_ projectID: UUID) -> TimeInterval { store.totalTime(projectID: projectID, now: now) }
     func project(id: UUID) -> Project? { store.project(id: id) }
+    /// All-time earnings for a project with an hourly rate, formatted in its
+    /// currency (e.g. "£123.45"); nil without a rate. Ticks with `now`.
+    func earningsText(_ projectID: UUID) -> String? {
+        guard let p = store.project(id: projectID),
+              let amount = p.earnings(for: totalTime(projectID)) else { return nil }
+        return MoneyFormat.string(amount, currencyCode: p.currencyCode)
+    }
 
     // MARK: - Changing (each call saves and republishes)
 
@@ -73,6 +80,9 @@ final class AppModel: ObservableObject {
         change { $0.updateProject(id: id, name: name, description: description) }
     }
     func setProjectColor(_ id: UUID, hex: String?) { change { $0.setProjectColor(id: id, colorHex: hex) } }
+    func setProjectRate(_ id: UUID, hourlyRate: Double?, currencyCode: String?) {
+        change { $0.setProjectRate(id: id, hourlyRate: hourlyRate, currencyCode: currencyCode) }
+    }
     func setProjectDone(_ id: UUID, _ done: Bool) { change { $0.setProjectDone(id: id, done) } }
     func setProjectDescription(_ id: UUID, to description: String?) {
         change { $0.setProjectDescription(id: id, to: description) }
@@ -144,5 +154,37 @@ enum DurationFormat {
     static func short(_ interval: TimeInterval) -> String {
         let m = Int(interval) / 60
         return m >= 60 ? String(format: "%dh %02dm", m / 60, m % 60) : "\(m)m"
+    }
+}
+
+enum MoneyFormat {
+    private static var formatters: [String: NumberFormatter] = [:]
+
+    /// This Mac's currency, used when a project doesn't name one.
+    static var localCurrencyCode: String { Locale.current.currency?.identifier ?? "USD" }
+
+    /// "$1,234.56" in the given ISO 4217 currency (this Mac's when nil).
+    static func string(_ amount: Double, currencyCode: String?) -> String {
+        let code = currencyCode ?? localCurrencyCode
+        let f: NumberFormatter
+        if let cached = formatters[code] {
+            f = cached
+        } else {
+            f = NumberFormatter()
+            f.numberStyle = .currency
+            f.currencyCode = code
+            f.minimumFractionDigits = 2
+            f.maximumFractionDigits = 2
+            formatters[code] = f
+        }
+        return f.string(from: NSNumber(value: amount)) ?? String(format: "%.2f %@", amount, code)
+    }
+
+    /// Currency codes for the picker, most common first.
+    static var pickerCodes: [String] {
+        let common = [localCurrencyCode, "USD", "EUR", "GBP", "AUD", "CAD", "NZD", "CHF", "JPY"]
+        var seen = Set<String>()
+        let rest = Locale.Currency.isoCurrencies.map(\.identifier).sorted()
+        return (common + rest).filter { seen.insert($0).inserted }
     }
 }

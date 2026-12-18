@@ -13,7 +13,7 @@ const at = (ms: number) => new Date(ms).toISOString();
 const T0 = Date.parse("2026-12-16T09:00:00.000Z");
 
 function project(over: Record<string, unknown> = {}) {
-  return { id: id(), name: "Client A", description: null, colorHex: null, createdAt: at(T0), updatedAt: at(T0), deletedAt: null, doneAt: null, ...over };
+  return { id: id(), name: "Client A", description: null, colorHex: null, createdAt: at(T0), updatedAt: at(T0), deletedAt: null, doneAt: null, hourlyRate: null, currencyCode: null, ...over };
 }
 function entry(projectID: string, over: Record<string, unknown> = {}) {
   return { id: id(), projectID, start: at(T0), end: at(T0 + 3_600_000), note: null, updatedAt: at(T0 + 3_600_000), deletedAt: null, ...over };
@@ -151,9 +151,23 @@ describe("sync", () => {
 
   it("treats omitted optional fields as null (Swift omits nil keys)", async () => {
     const cursor = await head();
-    const { description, colorHex, deletedAt, doneAt, ...bare } = project();
+    const { description, colorHex, deletedAt, doneAt, hourlyRate, currencyCode, ...bare } = project();
     const r = await sync({ cursor, projects: [bare] });
-    expect(r.body.projects[0]).toMatchObject({ description: null, colorHex: null, deletedAt: null, doneAt: null });
+    expect(r.body.projects[0]).toMatchObject({ description: null, colorHex: null, deletedAt: null, doneAt: null, hourlyRate: null, currencyCode: null });
+  });
+
+  it("round-trips a project's hourly rate and currency", async () => {
+    const cursor = await head();
+    const p = project({ hourlyRate: 87.5, currencyCode: "GBP" });
+    const r = await sync({ cursor, projects: [p] });
+    expect(r.body.projects[0]).toMatchObject({ hourlyRate: 87.5, currencyCode: "GBP" });
+  });
+
+  it("rejects a bad hourly rate or currency", async () => {
+    for (const over of [{ hourlyRate: -5 }, { hourlyRate: "90" }, { currencyCode: "pounds" }]) {
+      const r = await sync({ projects: [project(over)] });
+      expect(r.status).toBe(400);
+    }
   });
 
   it("accepts running entries and second-precision dates", async () => {

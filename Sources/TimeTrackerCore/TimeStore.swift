@@ -90,6 +90,18 @@ public final class TimeStore {
         mutateProject(id) { $0.colorHex = colorHex }
     }
 
+    /// Sets the project's hourly rate and currency. A rate of nil, 0 or less
+    /// clears it (and the currency). Currency codes are stored uppercased; blank means "this Mac's".
+    public func setProjectRate(id: UUID, hourlyRate: Double?, currencyCode: String?) {
+        let rate = hourlyRate.flatMap { $0 > 0 && $0.isFinite ? $0 : nil }
+        let code = rate == nil ? nil : Self.clean(currencyCode)?.uppercased()
+        guard let p = project(id: id), p.hourlyRate != rate || p.currencyCode != code else { return }
+        mutateProject(id) {
+            $0.hourlyRate = rate
+            $0.currencyCode = code
+        }
+    }
+
     /// Soft-deletes the project and stops its timer. Its entries are kept.
     public func removeProject(id: UUID) {
         if runningEntry?.projectID == id { stop(save: false) }

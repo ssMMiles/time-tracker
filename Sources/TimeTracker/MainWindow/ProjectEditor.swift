@@ -10,6 +10,9 @@ struct ProjectDraft: Identifiable {
     var description: String
     /// "#RRGGBB"; nil on a new project means "next palette colour".
     var colorHex: String?
+    /// Hourly rate as typed; blank means no rate.
+    var rateText: String
+    var currencyCode: String
 
     init() {
         id = UUID()
@@ -17,6 +20,8 @@ struct ProjectDraft: Identifiable {
         name = ""
         description = ""
         colorHex = nil
+        rateText = ""
+        currencyCode = MoneyFormat.localCurrencyCode
     }
 
     init(project: Project) {
@@ -25,6 +30,26 @@ struct ProjectDraft: Identifiable {
         name = project.name
         description = project.description ?? ""
         colorHex = project.displayColorHex
+        rateText = project.hourlyRate.map(RateField.text(for:)) ?? ""
+        currencyCode = project.currencyCode ?? MoneyFormat.localCurrencyCode
+    }
+
+    /// The typed rate, or nil when blank, zero or not a number.
+    var hourlyRate: Double? { RateField.parse(rateText) }
+}
+
+enum RateField {
+    /// Accepts "85", "85.50" or "85,50" (and ignores a leading currency sign).
+    static func parse(_ text: String) -> Double? {
+        let cleaned = text.trimmingCharacters(in: .whitespaces)
+            .filter { $0.isNumber || $0 == "." || $0 == "," }
+            .replacingOccurrences(of: ",", with: ".")
+        guard let v = Double(cleaned), v > 0, v.isFinite else { return nil }
+        return v
+    }
+
+    static func text(for rate: Double) -> String {
+        rate == rate.rounded() ? String(Int(rate)) : String(format: "%.2f", rate)
     }
 }
 
@@ -56,6 +81,7 @@ struct ProjectEditor: View {
                 LabeledContent("Colour") {
                     ColourChooser(hex: $draft.colorHex)
                 }
+                rateSection
                 hubstaffSection
             }
 
@@ -69,12 +95,29 @@ struct ProjectEditor: View {
             }
         }
         .padding(20)
-        .frame(width: 400)
+        .frame(width: 440)
         .onAppear {
             hubstaffID = draft.existingID.flatMap(hubstaff.link(for:))
             hubstaffIDText = hubstaffID.map(String.init) ?? ""
             if hubstaff.cliURL != nil, hubstaff.projects.isEmpty { hubstaff.loadProjects() }
         }
+    }
+
+    private var rateSection: some View {
+        LabeledContent("Hourly rate") {
+            HStack {
+                TextField("Hourly rate", text: $draft.rateText, prompt: Text("None"))
+                    .labelsHidden()
+                    .frame(width: 90)
+                Picker("Currency", selection: $draft.currencyCode) {
+                    ForEach(MoneyFormat.pickerCodes, id: \.self) { Text($0).tag($0) }
+                }
+                .labelsHidden()
+                .frame(width: 90)
+                Text("per hour").foregroundStyle(.secondary)
+            }
+        }
+        .help("Earnings tick up next to the time in the menu bar. Leave blank for no rate.")
     }
 
     @ViewBuilder private var hubstaffSection: some View {
@@ -126,12 +169,16 @@ struct ProjectEditor: View {
             if let hex = draft.colorHex, hex != model.project(id: id)?.displayColorHex {
                 model.setProjectColor(id, hex: hex)
             }
+            model.setProjectRate(id, hourlyRate: draft.hourlyRate, currencyCode: draft.currencyCode)
             if hubstaff.cliURL != nil, link != hubstaff.link(for: id) { model.setHubstaffLink(link, for: id) }
             dismiss()
         } else {
             let created = model.addProject(name: trimmedName, description: desc)
             if let created, let hex = draft.colorHex, hex != created.colorHex {
                 model.setProjectColor(created.id, hex: hex)
+            }
+            if let created, let rate = draft.hourlyRate {
+                model.setProjectRate(created.id, hourlyRate: rate, currencyCode: draft.currencyCode)
             }
             if let created, let link { model.setHubstaffLink(link, for: created.id) }
             dismiss()

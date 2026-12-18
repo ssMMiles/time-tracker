@@ -21,6 +21,11 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
     /// Edit window). Done projects are hidden from the dropdown but still shown
     /// in the Edit window, totals and exports. Clear it to reopen.
     public var doneAt: Date?
+    /// Optional pay per hour, in `currencyCode`. Unset or 0 means no rate:
+    /// the menu bar then shows time only.
+    public var hourlyRate: Double?
+    /// ISO 4217 code for `hourlyRate`, e.g. "USD". Nil means this Mac's currency.
+    public var currencyCode: String?
 
     public init(
         id: UUID = UUID(),
@@ -30,7 +35,9 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
         createdAt: Date,
         updatedAt: Date? = nil,
         deletedAt: Date? = nil,
-        doneAt: Date? = nil
+        doneAt: Date? = nil,
+        hourlyRate: Double? = nil,
+        currencyCode: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -40,10 +47,21 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
         self.updatedAt = updatedAt ?? createdAt
         self.deletedAt = deletedAt
         self.doneAt = doneAt
+        self.hourlyRate = hourlyRate
+        self.currencyCode = currencyCode
     }
 
     public var isDeleted: Bool { deletedAt != nil }
     public var isDone: Bool { doneAt != nil }
+
+    /// True when the project has a usable hourly rate.
+    public var hasRate: Bool { (hourlyRate ?? 0) > 0 }
+
+    /// Money earned for `duration` at the hourly rate, or nil without one.
+    public func earnings(for duration: TimeInterval) -> Double? {
+        guard let rate = hourlyRate, rate > 0 else { return nil }
+        return rate * duration / 3600
+    }
 
     /// Colors new projects get, in order.
     public static let palette = [

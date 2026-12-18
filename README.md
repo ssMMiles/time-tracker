@@ -2,7 +2,8 @@
 
 A macOS menu bar app for tracking time on projects. Click the clock in the menu bar, pick a
 project, then Start / Pause as needed and Finish to mark it done. The menu bar shows the
-selected project and its all-time total. The timer pauses when the Mac sleeps, and
+selected project and its all-time total, plus what you've earned on it when the project has an
+hourly rate (set it when editing the project). The timer pauses when the Mac sleeps, and
 after idle time (default 5 min without input) it asks whether to remove it. Breakdowns, manual time, export,
 projects and settings live in the Edit window.
 
@@ -57,7 +58,7 @@ swift test                  # core tests
 
 Shared by the Mac app, the sync Worker, and any future Windows app.
 
-- **Project**: `id` (UUID), `name`, `description` (optional), `colorHex` (optional `#RRGGBB`), `createdAt`, `updatedAt`, `deletedAt` (optional), `doneAt` (optional; set when marked done).
+- **Project**: `id` (UUID), `name`, `description` (optional), `colorHex` (optional `#RRGGBB`), `createdAt`, `updatedAt`, `deletedAt` (optional), `doneAt` (optional; set when marked done), `hourlyRate` (optional number above 0), `currencyCode` (optional ISO 4217, e.g. `GBP`; unset means the device's currency).
 - **TimeEntry**: `id` (UUID), `projectID`, `start`, `end` (null while running), `note` (optional), `updatedAt`, `deletedAt` (optional).
 - JSON keys are camelCase. Dates are ISO 8601 UTC strings with milliseconds, e.g. `2026-12-16T07:30:00.123Z`.
 - Every change bumps `updatedAt`. On merge, the record with the newest `updatedAt` wins per `id`.

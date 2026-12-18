@@ -22,7 +22,8 @@ Mac app and a future Windows app use it the same way.
 { "id": "UUID", "name": "Client A", "description": null /* or text */,
   "colorHex": "#FF9500" /* or null */,
   "createdAt": "2026-12-16T09:00:00.000Z", "updatedAt": "2026-12-16T09:00:00.000Z",
-  "deletedAt": null /* or a date */, "doneAt": null /* set when marked done */ }
+  "deletedAt": null /* or a date */, "doneAt": null /* set when marked done */,
+  "hourlyRate": null /* or a number, e.g. 87.5 */, "currencyCode": null /* or ISO 4217, e.g. "GBP" */ }
 
 // TimeEntry
 { "id": "UUID", "projectID": "UUID",
@@ -33,6 +34,7 @@ Mac app and a future Windows app use it the same way.
 Optional fields may be sent as `null` or left out; the server always returns them, as `null` when unset.
 
 Validation (otherwise `400 invalid`): `name` 1–200 chars, `description` at most 5000 chars, `colorHex` is `#RRGGBB` or null,
+`hourlyRate` is a number above 0 and at most 1,000,000 or null, `currencyCode` is three uppercase letters or null,
 `note` at most 2000 chars, `end` not before `start`, `updatedAt` not more than 24 hours in
 the future. The server does not check that `projectID` exists, so records may arrive in any order.
 

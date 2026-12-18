@@ -30,6 +30,27 @@ final class TimeStoreTests: XCTestCase {
         XCTAssertEqual(durations, [300, 600])
     }
 
+    func testHourlyRateEarnings() throws {
+        let store = makeStore()
+        let a = store.addProject(name: "A")
+        XCTAssertNil(store.project(id: a.id)?.earnings(for: 3600))
+
+        store.setProjectRate(id: a.id, hourlyRate: 90, currencyCode: " gbp ")
+        let p = try XCTUnwrap(store.project(id: a.id))
+        XCTAssertEqual(p.currencyCode, "GBP")
+        XCTAssertEqual(p.earnings(for: 1800), 45)
+
+        store.start(projectID: a.id)
+        now += 1200
+        XCTAssertEqual(p.earnings(for: store.totalTime(projectID: a.id, now: now)), 30)
+
+        // Survives a reload; clearing the rate removes it.
+        XCTAssertEqual(makeStore().project(id: a.id)?.hourlyRate, 90)
+        store.setProjectRate(id: a.id, hourlyRate: 0, currencyCode: nil)
+        XCTAssertNil(store.project(id: a.id)?.hourlyRate)
+        XCTAssertNil(store.project(id: a.id)?.currencyCode)
+    }
+
     func testPersistsAndReloads() {
         let store = makeStore()
         let a = store.addProject(name: "A")

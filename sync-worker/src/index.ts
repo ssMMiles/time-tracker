@@ -25,6 +25,8 @@ export interface Project {
   updatedAt: string;
   deletedAt: string | null;
   doneAt: string | null;
+  hourlyRate: number | null;
+  currencyCode: string | null;
 }
 
 export interface TimeEntry {
@@ -47,6 +49,8 @@ interface ProjectRow {
   updatedAt: number;
   deletedAt: number | null;
   doneAt: number | null;
+  hourlyRate: number | null;
+  currencyCode: string | null;
 }
 interface EntryRow {
   id: string;
@@ -163,7 +167,7 @@ function upsertSql(table: string, cols: string[]) {
     ON CONFLICT (id) DO UPDATE SET ${all.filter((c) => c !== "id").map((c) => `${c} = excluded.${c}`).join(", ")}
     WHERE ${NEWER(table)}`;
 }
-const UPSERT_PROJECT = upsertSql("projects", ["id", "name", "description", "color_hex", "created_at", "updated_at", "deleted_at", "done_at"]);
+const UPSERT_PROJECT = upsertSql("projects", ["id", "name", "description", "color_hex", "created_at", "updated_at", "deleted_at", "done_at", "hourly_rate", "currency_code"]);
 const UPSERT_ENTRY = upsertSql("entries", ["id", "project_id", "start", '"end"', "note", "updated_at", "deleted_at"]);
 
 /** Apply client changes. Returns which ids were stored and which lost to a newer copy. */
@@ -179,7 +183,7 @@ async function push(env: Env, deviceId: string, projects: ProjectRow[], entries:
   const stmts: D1PreparedStatement[] = [];
   const ids: string[] = [];
   for (const p of projects) {
-    stmts.push(bump, env.DB.prepare(UPSERT_PROJECT).bind(p.id, p.name, p.description, p.colorHex, p.createdAt, p.updatedAt, p.deletedAt, p.doneAt, deviceId));
+    stmts.push(bump, env.DB.prepare(UPSERT_PROJECT).bind(p.id, p.name, p.description, p.colorHex, p.createdAt, p.updatedAt, p.deletedAt, p.doneAt, p.hourlyRate, p.currencyCode, deviceId));
     ids.push(p.id);
   }
   for (const e of entries) {
@@ -234,6 +238,8 @@ function projectFromRow(r: Record<string, unknown>): Project {
     updatedAt: iso(r.updated_at)!,
     deletedAt: iso(r.deleted_at),
     doneAt: iso(r.done_at),
+    hourlyRate: (r.hourly_rate as number | null) ?? null,
+    currencyCode: (r.currency_code as string | null) ?? null,
   };
 }
 
@@ -257,6 +263,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // ISO 8601 date-time with an explicit zone, optional fractional seconds.
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 const COLOR = /^#[0-9a-f]{6}$/i;
+const CURRENCY = /^[A-Z]{3}$/;
+const MAX_RATE = 1_000_000;
 
 function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -285,6 +293,15 @@ function str(o: Obj, k: string, max: number, opts: { nullable?: boolean; min?: n
   if ((v === null || v === undefined) && opts.nullable) return null;
   if (typeof v !== "string") bad(`${k} must be a string`);
   if (v.length < (opts.min ?? 0) || v.length > max) bad(`${k} must be ${opts.min ?? 0}-${max} characters`);
+  return v;
+}
+
+function rate(o: Obj, k: string, where: string): number | null {
+  const v = o[k];
+  if (v === null || v === undefined) return null;
+  if (typeof v !== "number" || !Number.isFinite(v) || v <= 0 || v > MAX_RATE) {
+    bad(`${where}.${k} must be a number above 0 and at most ${MAX_RATE}, or null`);
+  }
   return v;
 }
 
@@ -326,6 +343,8 @@ function parseChanges(body: Obj): { projects: ProjectRow[]; entries: EntryRow[] 
     if (!isObject(o)) bad(`${w} must be an object`);
     const colorHex = str(o, "colorHex", 7, { nullable: true });
     if (colorHex !== null && !COLOR.test(colorHex)) bad(`${w}.colorHex must look like #RRGGBB`);
+    const currencyCode = str(o, "currencyCode", 3, { nullable: true });
+    if (currencyCode !== null && !CURRENCY.test(currencyCode)) bad(`${w}.currencyCode must be a 3-letter ISO 4217 code like USD`);
     return {
       id: uuid(o, "id", w),
       name: str(o, "name", 200, { min: 1 })!,
@@ -335,6 +354,8 @@ function parseChanges(body: Obj): { projects: ProjectRow[]; entries: EntryRow[] 
       updatedAt: updatedAt(o, w),
       deletedAt: date(o, "deletedAt", w, true),
       doneAt: date(o, "doneAt", w, true),
+      hourlyRate: rate(o, "hourlyRate", w),
+      currencyCode,
     };
   });
 
