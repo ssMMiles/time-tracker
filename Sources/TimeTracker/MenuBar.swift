@@ -12,8 +12,8 @@ struct MenuBarLabel: View {
     var body: some View {
         if let project = model.selectedProject {
             let icon = model.isSelectedRunning ? "timer" : "pause.fill"
-            var text = "\(project.name)  \(DurationFormat.clock(model.totalTime(project.id)))"
-            if let money = model.earningsText(project.id) { text += "  \(money)" }
+            let money = model.earningsText(project.id).map { "  \($0)" } ?? ""
+            let text = "\(project.name)  \(DurationFormat.clock(model.totalTime(project.id)))\(money)"
             if let image = PillRenderer.image(icon: icon, text: text,
                                               color: project.color) {
                 Image(nsImage: image)
